@@ -224,7 +224,8 @@ class World:
         }
         self.vec = Vectors(vec_sources, X0, Y0, S)
         self.static_svc = {}      # stałe liczniki usług w komórkach (np. przystanki GTFS)
-        self.route_cells = None   # komórki (8x8) w pobliżu tras komunikacji
+        self.route_cells = None   # komórki (8x8) w pobliżu tras komunikacji (liczone przy pierwszym użyciu)
+        self.route_builder = None
 
         self.cw = (W + CELL - 1) // CELL
         self.ch = (H + CELL - 1) // CELL
@@ -354,6 +355,8 @@ class World:
                 self.set(i % W, i // W, T.EMPTY)
 
     def near_route(self, x, y):
+        if self.route_cells is None and self.route_builder is not None:
+            self.route_builder()
         if self.route_cells is None:
             return False
         cx, cy = x // CELL, y // CELL

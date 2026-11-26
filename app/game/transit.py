@@ -25,18 +25,39 @@ def day_type(weekday):
 
 
 class Pattern:
-    __slots__ = ("route", "pts", "cum", "stops", "dists")
+    __slots__ = ("route", "flat", "ox10", "oy10", "_pts", "_cum", "stops", "dists", "trips")
 
-    def __init__(self, route, flat, stops):
+    def __init__(self, route, flat, stops, ox10=0, oy10=0):
         self.route = route
-        self.pts = [(flat[i] / 10.0, flat[i + 1] / 10.0) for i in range(0, len(flat), 2)]
-        cum = [0.0]
-        for i in range(1, len(self.pts)):
-            (x0, y0), (x1, y1) = self.pts[i - 1], self.pts[i]
-            cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0) * 10.0)   # metry
-        self.cum = cum
+        self.flat = flat              # globalne kafelki x10; geometria liczona przy pierwszym użyciu
+        self.ox10, self.oy10 = ox10, oy10
+        self._pts = None
+        self._cum = None
         self.stops = [s for s, _ in stops]
         self.dists = [d for _, d in stops]
+        self.trips = {}               # typ dnia -> kursy (do odjazdów z przystanków)
+
+    def _geom(self):
+        flat, ox, oy = self.flat, self.ox10, self.oy10
+        pts = [((flat[i] - ox) / 10.0, (flat[i + 1] - oy) / 10.0) for i in range(0, len(flat), 2)]
+        cum = [0.0]
+        hyp = math.hypot
+        for i in range(1, len(pts)):
+            (x0, y0), (x1, y1) = pts[i - 1], pts[i]
+            cum.append(cum[-1] + hyp(x1 - x0, y1 - y0) * 10.0)   # metry
+        self._pts, self._cum = pts, cum
+
+    @property
+    def pts(self):
+        if self._pts is None:
+            self._geom()
+        return self._pts
+
+    @property
+    def cum(self):
+        if self._cum is None:
+            self._geom()
+        return self._cum
 
     def at(self, dist):
         """Punkt i kierunek (jednostkowy, układ kafelków) w odległości `dist` m od początku."""
@@ -113,7 +134,6 @@ class Transit:
                 xs, ys = flat[0::2], flat[1::2]
                 if not xs or max(xs) - ox10 < -pad or min(xs) - ox10 > W10 + pad                         or max(ys) - oy10 < -pad or min(ys) - oy10 > H10 + pad:
                     continue
-                local = [v - (ox10 if i % 2 == 0 else oy10) for i, v in enumerate(flat)]
                 st = []
                 for s_, d in stops:
                     if s_ >= 0:
@@ -125,13 +145,16 @@ class Transit:
                         s_ = stop_map[s_]
                     st.append((s_, d))
                 pat_map[k] = len(self.patterns)
-                self.patterns.append(Pattern(r + r0, local, st))
+                self.patterns.append(Pattern(r + r0, flat, st, ox10, oy10))
             infos = data.get("infos", [])
             for t in data["trips"]:
                 q = pat_map.get(t[0])
                 if q is not None:
                     info = tuple(infos[t[4]]) if len(t) > 4 and t[4] < len(infos) else None
-                    self.trips[t[1]].append(Trip(self.patterns[q], t[2], t[3], info))
+                    pat = self.patterns[q]
+                    trip = Trip(pat, t[2], t[3], info)
+                    self.trips[t[1]].append(trip)
+                    pat.trips.setdefault(t[1], []).append(trip)
         self.is_rail_stop = [False] * len(self.stops)
         for p in self.patterns:
             if self.routes[p.route]["type"] == "rail":
@@ -145,23 +168,20 @@ class Transit:
             lst.sort(key=lambda t: t.start)
         self.max_len = {k: max((t.end - t.start for t in v), default=0) for k, v in self.trips.items()}
         self.starts = {k: [t.start for t in v] for k, v in self.trips.items()}
-        # odjazdy z przystanków: stop -> typ dnia -> posortowane (czas, linia)
-        self.deps = {}
-        for dt, lst in self.trips.items():
-            for tr in lst:
-                num = self.routes[tr.pattern.route]["num"]
-                for k, s in enumerate(tr.pattern.stops):
-                    if s >= 0 and k < len(tr.dep) - 1:
-                        self.deps.setdefault(s, {}).setdefault(dt, []).append((tr.dep[k], num))
-        for per in self.deps.values():
-            for lst in per.values():
-                lst.sort()
+        # odjazdy liczone dopiero dla przystanku pod kursorem (szybki start, ważne w przeglądarce)
+        self.stop_pats = {}           # przystanek -> [(wzorzec, pozycja na trasie)]
+        for p in self.patterns:
+            for k, s in enumerate(p.stops):
+                if s >= 0:
+                    self.stop_pats.setdefault(s, []).append((p, k))
+        self._deps = {}
         # zegar
         self.day_s = 6 * 3600 + 30 * 60
         self.weekday = 2
         self.active = []     # [(x, y, dx, dy, route, czoło, kurs|None)] - pojazdy / wagony
         self.n_vehicles = 0
-        self._mark_routes()
+        world.route_cells = None
+        world.route_builder = self._mark_routes   # potrzebne tylko przy stawianiu przystanku (gra)
         self._stop_cells()
 
     # ------------------------------------------------------------ mapa
@@ -249,13 +269,27 @@ class Transit:
         head = f"{num} {name}" if name and not name.startswith(num) else (name or num)
         return f"{head}: {src} – {dst}"
 
+    def _stop_deps(self, stop, dt):
+        """Posortowane (czas, linia) odjazdów z przystanku w danym typie dnia (z pamięcią)."""
+        key = (stop, dt)
+        lst = self._deps.get(key)
+        if lst is None:
+            lst = []
+            for p, k in self.stop_pats.get(stop, ()):
+                num = self.routes[p.route]["num"]
+                for tr in p.trips.get(dt, ()):
+                    if k < len(tr.dep) - 1:
+                        lst.append((tr.dep[k], num))
+            lst.sort()
+            self._deps[key] = lst
+        return lst
+
     def departures(self, stop, n=3):
-        per = self.deps.get(stop, {})
-        lst = per.get(day_type(self.weekday), [])
+        lst = self._stop_deps(stop, day_type(self.weekday))
         i = bisect.bisect_left(lst, (self.day_s, ""))
         out = lst[i:i + n]
         if len(out) < n:   # po północy: początek następnego dnia
-            nxt = per.get(day_type((self.weekday + 1) % 7), [])
+            nxt = self._stop_deps(stop, day_type((self.weekday + 1) % 7))
             out += nxt[:n - len(out)]
         return [(num, f"{int(t // 3600) % 24:02d}:{int(t % 3600 // 60):02d}") for t, num in out]
 
