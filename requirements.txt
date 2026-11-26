@@ -1,0 +1,11 @@
+# Gra (runtime) - tylko pygame-ce; w przeglądarce dostarcza go pygbag
+pygame-ce>=2.4
+pygbag>=0.9
+
+# Narzędzia do przygotowania mapy z OpenStreetMap (tools/)
+requests
+numpy
+pillow
+shapely>=2.0
+pyproj
+osmium

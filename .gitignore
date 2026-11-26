@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# surowe dane (OSM, GTFS, GUS) i katalogi robocze - odtwarzane skryptami z tools/
+data/
+app/build/
