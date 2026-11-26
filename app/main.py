@@ -145,6 +145,13 @@ async def main(mode=None):
     viewer = mode == "viewer"
     pygame.init()
     screen = pygame.display.set_mode(SCREEN)
+    if sys.platform == "emscripten":   # pygbag liczy proporcje kanwy przed set_mode - przelicz je teraz
+        try:
+            import platform as _pf
+            _pf.window.config.gui_divider = 1
+            _pf.window.window_resize()
+        except Exception as e:  # noqa: BLE001
+            print("window_resize:", e)
     pygame.display.set_caption("Mapa GZM" if viewer else "SimGZM")
     font = pygame.font.Font(None, 22)
     label_font = pygame.font.Font(None, 15)

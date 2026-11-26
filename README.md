@@ -163,6 +163,10 @@ app/game/hud.py        interfejs
 app/game/save.py       zapis gry (tylko zmienione pola)
 ```
 
+## Licencja
+
+Kod programu: licencja MIT – zobacz [LICENSE](LICENSE). Dane mają własne licencje, opisane poniżej.
+
 ## Licencja danych
 
 Dane mapy © OpenStreetMap contributors, licencja
