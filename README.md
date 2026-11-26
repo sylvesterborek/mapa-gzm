@@ -58,7 +58,8 @@ python tools/build_web.py czeladz katowice          # -> app/build/web/, skopiuj
 python tools/build_web.py --mapa czeladz katowice   # -> app/build/web_mapa/, skopiuj do docs/mapa/
 ```
 
-Kopiowane są pliki `index.html`, `app.apk` i `favicon.png`.
+Kopiowane są pliki `index.html`, `app.tar.gz` i `favicon.png`. Loader pygbag poza itch.io pobiera
+`app.tar.gz` (nie `app.apk`) – bez niego strona zatrzymuje się po wczytaniu Pythona.
 
 ## Wersja bez gry: Mapa GZM
 
