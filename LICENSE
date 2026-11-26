@@ -19,16 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----------------------------------------------------------------------------
-
-The MIT license above covers the source code only. Data bundled in
-app/assets/ and docs/ is derived from third-party sources under their own terms:
-
-- Map data: (c) OpenStreetMap contributors, Open Database License (ODbL) 1.0,
-  https://www.openstreetmap.org/copyright
-- Bus and tram timetables: ZTM GZM (Zarząd Transportu Metropolitalnego),
-  otwartedane.metropoliagzm.pl, CC BY
-- Train timetables: PKP Polskie Linie Kolejowe S.A., GTFS compiled by mkuran.pl
-- Municipal statistics: Główny Urząd Statystyczny, Bank Danych Lokalnych
-- Elevation and coats of arms: Wikidata / Wikimedia Commons
