@@ -2,6 +2,8 @@
 
 Pojazdy i przystanki, stacje kolejowe, znaczniki „i”, dymki, ekran wczytywania, obrót widoku.
 """
+import bisect
+
 import pygame
 
 from . import vector_draw as V
@@ -49,7 +51,7 @@ def draw_pois(screen, cam, world, mouse, font):
 _LABELS = {}
 
 
-def draw_transit(screen, cam, transit, mouse, font):
+def draw_transit(screen, cam, transit, mouse, font, can_follow=False):
     """Przystanki i pojazdy (między podłożem a budynkami). Zwraca przystanek pod kursorem."""
     if transit is None:
         return None
@@ -66,23 +68,25 @@ def draw_transit(screen, cam, transit, mouse, font):
                 r = V.draw_stop(screen, iso, x, y)
                 if r.inflate(8, 8).collidepoint(mouse):
                     hit = i
+    if transit.follow is not None:
+        draw_route(screen, cam, transit, transit.follow)
     vis = []
-    # pociąg pod kursorem (dowolny wagon) - relacja w dymku
+    # pojazd pod kursorem (dowolny wagon pociągu) - opis w dymku, klik = śledzenie
     best = None
     reach = max(7.0, cam.w * 0.7) ** 2
     lift = max(2, cam.w // 6)
-    train = None
+    cur = None
     for x, y, dx, dy, route, head, trip in transit.active:
         if head:
-            train = trip            # kolejne wagony należą do tego pociągu
+            cur = trip              # kolejne wagony należą do tego pociągu
         sx, sy = iso.pt(x, y)
         if -60 < sx < sw + 60 and -60 < sy < sh + 60:
             u, v = iso.view(x, y)
             vis.append((u + v, x, y, dx, dy, route, head))
-            if train is not None and cam.w >= 8:
+            if cur is not None:
                 d = (sx - mouse[0]) ** 2 + (sy - lift - mouse[1]) ** 2
                 if d < reach and (best is None or d < best[0]):
-                    best = (d, train)
+                    best = (d, cur)
     vis.sort()
     for _, x, y, dx, dy, route, head in vis:
         r = transit.routes[route]
@@ -97,9 +101,45 @@ def draw_transit(screen, cam, transit, mouse, font):
                 label.blit(t, (2, 0))
                 _LABELS[key] = label
         V.draw_vehicle(screen, iso, x, y, dx, dy, r["type"], r["color"], label)
-    if best is not None:
-        return transit.train_text(best[1])   # pociąg ma pierwszeństwo przed przystankiem
+    transit.hover_trip = best[1] if best is not None else None
+    if best is not None:            # pojazd ma pierwszeństwo przed przystankiem
+        if not can_follow or best[1] is transit.follow:
+            return transit.trip_text(best[1])
+        return transit.trip_text(best[1]) + "  (kliknij, aby śledzić)"
     return hit
+
+
+def draw_route(screen, cam, transit, trip):
+    """Trasa śledzonego kursu: przejechany odcinek przygaszony, przystanki jako kropki."""
+    p = trip.pattern
+    pos = transit.trip_pos(trip)
+    iso = cam.iso()
+    pts, cum = p.pts, p.cum
+    if len(pts) < 2:
+        return
+    scr = [iso.pt(x, y) for x, y in pts]
+    color = transit.trip_color(trip)
+    wd = max(3, cam.w // 5)
+    k = bisect.bisect_right(cum, pos[2]) if pos is not None else 0
+    done, todo = scr[:k + 1], scr[max(0, k):]
+    if pos is not None and 0 < k < len(scr):
+        mid = iso.pt(pos[0], pos[1])
+        done = scr[:k] + [mid]
+        todo = [mid] + scr[k:]
+    if len(done) >= 2:
+        pygame.draw.lines(screen, (90, 90, 96), False, done, wd)
+    if len(todo) >= 2:
+        pygame.draw.lines(screen, (20, 20, 28), False, todo, wd + 4)
+        pygame.draw.lines(screen, color, False, todo, wd)
+    rad = max(3, wd)
+    for s, d in zip(p.stops, p.dists):
+        if s < 0:
+            continue
+        x, y, _, _ = p.at(d)
+        c = iso.pt(x, y)
+        passed = pos is not None and d < pos[2]
+        pygame.draw.circle(screen, (20, 20, 28), c, rad + 2)
+        pygame.draw.circle(screen, (150, 150, 156) if passed else (255, 255, 255), c, rad)
 
 
 def draw_stations(screen, cam, transit, mouse, font):

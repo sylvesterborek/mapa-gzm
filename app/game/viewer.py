@@ -227,7 +227,8 @@ class ViewerHud:
             ("Spacja - pauza rozkładu, + / - - tempo (od czasu rzeczywistego do x120)", TEXT),
             ("F2 - wybór gmin, Esc - wyjście, H - pomoc", TEXT),
             ("", TEXT),
-            ("Najedź na przystanek lub stację - najbliższe odjazdy; na pociąg - jego relacja.", MUTED),
+            ("Najedź na przystanek lub stację - najbliższe odjazdy; na pojazd - linia i kierunek.", MUTED),
+            ("Kliknij pojazd - kamera jedzie za nim, a jego trasa świeci na mapie. Esc - koniec śledzenia.", MUTED),
             ("Autobusy, tramwaje (ZTM GZM) i pociągi (PKP PLK) jeżdżą według prawdziwych rozkładów.", MUTED),
             ("Dane gmin: GUS Bank Danych Lokalnych. Mapa: © OpenStreetMap contributors (ODbL).", MUTED),
             ("", TEXT),
@@ -273,9 +274,26 @@ async def explore(screen, font, label_font, clock, ids, assets, stats=None):
     for dy in (-128, 0, 128):        # sektory wokół startu - bez szarpnięcia na początku
         for dx in (-128, 0, 128):
             world.vec.sector(min(world.w - 1, max(0, sx + dx)), min(world.h - 1, max(0, sy + dy)))
-    tc.message("Najedź na przystanek, stację albo pociąg  ·  H - pomoc", 4.0)
+    tc.message("Kliknij autobus, tramwaj albo pociąg, aby za nim jechać  ·  H - pomoc", 5.0)
 
     panning = False
+    press = None          # miejsce wciśnięcia lewego przycisku (klik czy przeciąganie)
+    drag = 0.0
+
+    def follow(trip):
+        if transit is None:
+            return
+        transit.follow = trip
+        if trip is None:
+            minimap.route = None
+            return
+        tc.message("Śledzenie: " + transit.trip_text(trip), 3.0)
+
+    def unfollow(msg="Koniec śledzenia"):
+        if transit is not None and transit.follow is not None:
+            follow(None)
+            tc.message(msg, 1.5)
+
     last = time.perf_counter()
     while True:
         now = time.perf_counter()
@@ -295,6 +313,7 @@ async def explore(screen, font, label_font, clock, ids, assets, stats=None):
                                                             ev.pos[1] - hud.minimap_rect.y)
                         cam.clamp(world.w, world.h)
                         panning = "minimap"
+                        unfollow()
                     elif ev.button == 1 and hud.buttons and any(r.collidepoint(ev.pos)
                                                                  for r in hud.buttons.values()):
                         res = hud.click(ev.pos, tc)
@@ -302,14 +321,26 @@ async def explore(screen, font, label_font, clock, ids, assets, stats=None):
                             rotate_view(cam, minimap, tc, -1 if res == "rot-" else 1)
                     else:
                         panning = True
+                        if ev.button == 1:
+                            press, drag = ev.pos, 0.0
                 elif ev.button == 4:
                     cam.zoom(+1, ev.pos)
                 elif ev.button == 5:
                     cam.zoom(-1, ev.pos)
             elif ev.type == pygame.MOUSEBUTTONUP:
+                if ev.button == 1 and press is not None and drag < 6 and transit is not None:
+                    if transit.hover_trip is not None:
+                        follow(transit.hover_trip)
+                    else:
+                        unfollow()
+                press = None
                 panning = False
             elif ev.type == pygame.MOUSEMOTION:
                 if panning is True and any(ev.buttons):
+                    drag += abs(ev.rel[0]) + abs(ev.rel[1])
+                    if drag < 6 and press is not None:
+                        continue        # drobne drgnięcie myszy przy kliknięciu
+                    unfollow()
                     cam.pan_pixels(*ev.rel)
                     cam.clamp(world.w, world.h)
                 elif panning == "minimap" and ev.buttons[0]:
@@ -326,7 +357,10 @@ async def explore(screen, font, label_font, clock, ids, assets, stats=None):
                 if k in (pygame.K_COMMA, pygame.K_PERIOD) or (ctrl and k in (pygame.K_q, pygame.K_e)):
                     rotate_view(cam, minimap, tc, -1 if k in (pygame.K_COMMA, pygame.K_q) else 1)
                 elif k == pygame.K_ESCAPE:
-                    return "quit"
+                    if transit is not None and transit.follow is not None:
+                        unfollow()
+                    else:
+                        return "quit"
                 elif k == pygame.K_F2:
                     return "menu"
                 elif k == pygame.K_SPACE:
@@ -346,18 +380,28 @@ async def explore(screen, font, label_font, clock, ids, assets, stats=None):
         dx = (keys[pygame.K_d] or keys[pygame.K_RIGHT]) - (keys[pygame.K_a] or keys[pygame.K_LEFT])
         dy = (keys[pygame.K_s] or keys[pygame.K_DOWN]) - (keys[pygame.K_w] or keys[pygame.K_UP])
         if dx or dy:
+            unfollow()
             cam.pan_pixels(-dx * PAN_SPEED * dt, -dy * PAN_SPEED * dt)
             cam.clamp(world.w, world.h)
         tc.update(dt)
         if transit is not None:
             transit.update(dt, tc.speed)
+            if transit.follow is not None:
+                pos = transit.trip_pos(transit.follow)
+                if pos is None:
+                    unfollow("Kurs dojechał do końca trasy")
+                else:
+                    cam.cx, cam.cy = pos[0], pos[1]
+                    cam.clamp(world.w, world.h)
+                    p = transit.follow.pattern
+                    minimap.route = (p.pts, transit.trip_color(transit.follow), pos[:2])
         if minimap.dirty:
             minimap.rebuild()
 
         screen.fill(BG)
         hover_hit = []
         renderer.draw(screen, cam, between=lambda s: hover_hit.append(
-            draw_transit(s, cam, transit, mouse, label_font)))
+            draw_transit(s, cam, transit, mouse, label_font, can_follow=True)))
         poi = draw_pois(screen, cam, world, mouse, font)
         st = draw_stations(screen, cam, transit, mouse, label_font)
         hit = hover_hit[0] if hover_hit else None
@@ -367,6 +411,14 @@ async def explore(screen, font, label_font, clock, ids, assets, stats=None):
         if tile is not None and not hud.show_help:
             pygame.draw.polygon(screen, (255, 255, 255), cam.tile_polygon(*tile, *tile), 1)
         hud.draw(screen, world, tile, minimap, cam, clock.get_fps(), transit, tc)
+        if transit is not None and transit.follow is not None and not hud.show_help:
+            t = font.render("Śledzisz:  " + transit.trip_text(transit.follow) + "   ·   Esc - koniec",
+                            True, (255, 236, 190))
+            box = t.get_rect(midtop=(sw // 2, TOP_H + 8)).inflate(20, 10)
+            pygame.draw.rect(screen, PANEL, box, border_radius=5)
+            pygame.draw.rect(screen, transit.trip_color(transit.follow), box, 2,
+                             border_radius=5)
+            screen.blit(t, t.get_rect(center=box.center))
         if not hud.show_help and tile is not None:
             if isinstance(hit, str):
                 draw_label(screen, hit, mouse, font)

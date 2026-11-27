@@ -49,6 +49,18 @@ def draw_minimap(self, screen, minimap, cam, footer, footer_key=None):
                cam.to_tile_f(cam.sw, cam.sh), cam.to_tile_f(0, cam.sh)]
     pts = [(mx + p[0], my + p[1]) for p in (minimap.tile_to_px(*c) for c in corners)]
     pygame.draw.polygon(screen, (255, 255, 255), pts, 1)
+    # trasa śledzonego kursu (Mapa GZM)
+    route = getattr(minimap, "route", None)
+    if route and len(route[0]) >= 2:
+        rpts, rcol, here = route
+        step = max(1, len(rpts) // 400)
+        line = [(mx + p[0], my + p[1]) for p in (minimap.tile_to_px(x, y) for x, y in rpts[::step] + [rpts[-1]])]
+        pygame.draw.lines(screen, (20, 20, 28), False, line, 4)
+        pygame.draw.lines(screen, rcol, False, line, 2)
+        if here is not None:
+            hx, hy = minimap.tile_to_px(*here)
+            pygame.draw.circle(screen, (20, 20, 28), (mx + hx, my + hy), 5)
+            pygame.draw.circle(screen, (255, 255, 255), (mx + hx, my + hy), 3)
     # strzałka północy (widok można obracać)
     W, H = minimap.world.w, minimap.world.h
     c = minimap.tile_to_px(W / 2, H / 2)

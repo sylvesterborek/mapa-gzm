@@ -178,8 +178,10 @@ class Transit:
         # zegar
         self.day_s = 6 * 3600 + 30 * 60
         self.weekday = 2
-        self.active = []     # [(x, y, dx, dy, route, czoło, kurs|None)] - pojazdy / wagony
+        self.active = []     # [(x, y, dx, dy, route, czoło, kurs|None)] - kurs przy czole pojazdu
         self.n_vehicles = 0
+        self.hover_trip = None   # kurs pod kursorem (ustawia draw_transit)
+        self.follow = None       # śledzony kurs (kamera + trasa na mapie)
         world.route_cells = None
         world.route_builder = self._mark_routes   # potrzebne tylko przy stawianiu przystanku (gra)
         self._stop_cells()
@@ -246,7 +248,7 @@ class Transit:
                 cars = routes[p.route]["cars"]
                 if cars == 1:
                     x, y, dx, dy = p.at(d)
-                    out.append((x, y, dx, dy, p.route, True, None))
+                    out.append((x, y, dx, dy, p.route, True, tr))
                     continue
                 # pociąg: wagony jeden za drugim wzdłuż toru (czoło w punkcie d)
                 for c in range(cars):
@@ -268,6 +270,29 @@ class Transit:
         name, src, dst = trip.info
         head = f"{num} {name}" if name and not name.startswith(num) else (name or num)
         return f"{head}: {src} – {dst}"
+
+    def trip_text(self, trip):
+        """Opis kursu do paska śledzenia, np. "Tramwaj 6 – kierunek Bytom Plac Sikorskiego"."""
+        r = self.routes[trip.pattern.route]
+        if r["type"] == "rail":
+            return self.train_text(trip)
+        kind = {"tram": "Tramwaj", "trolley": "Trolejbus"}.get(r["type"], "Autobus")
+        last = next((self.stops[s][2] for s in reversed(trip.pattern.stops) if s >= 0), "")
+        return f"{kind} {r['num']} – kierunek {last}" if last else f"{kind} {r['num']}"
+
+    def trip_color(self, trip):
+        """Kolor podświetlenia trasy: kolor linii, a gdy za ciemny (np. czarny) - jaskrawy pomarańcz."""
+        r, g, b = self.routes[trip.pattern.route]["color"][:3]
+        return (r, g, b) if 0.3 * r + 0.59 * g + 0.11 * b > 90 else (255, 176, 40)
+
+    def trip_pos(self, trip):
+        """Bieżąca pozycja (x, y, metry od początku trasy) kursu albo None, gdy kurs nie trwa (dojechał do pętli)."""
+        for tt in (self.day_s, self.day_s + 86400):
+            d = trip.distance(tt)
+            if d is not None:
+                x, y, _, _ = trip.pattern.at(d)
+                return x, y, d
+        return None
 
     def _stop_deps(self, stop, dt):
         """Posortowane (czas, linia) odjazdów z przystanku w danym typie dnia (z pamięcią)."""

@@ -78,6 +78,10 @@ Sterowanie: przeciąganie myszą (dowolny przycisk) przesuwa mapę, kółko zmie
 obracają widok, Spacja to pauza rozkładu, `+` i `−` zmieniają tempo, H otwiera pomoc, F2 wraca
 do wyboru gmin, a Esc zamyka program.
 
+**Śledzenie pojazdu:** kliknij autobus, tramwaj albo pociąg – kamera jedzie za nim, a jego trasa
+świeci na mapie i na minimapie (przejechany odcinek i minięte przystanki są przygaszone). Przesunięcie
+mapy, klik w puste miejsce albo Esc kończy śledzenie.
+
 ## Przygotowanie danych
 
 Lista gmin (TERYT, liczba mieszkańców, ulica startowa) jest w `tools/regions.py`.
